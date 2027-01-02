@@ -44,7 +44,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('F&O'), findsNothing);
-    await tester.tap(find.widgetWithText(ActionChip, 'XAUUSD'));
+    await tester.tap(find.widgetWithText(InkWell, 'XAUUSD'));
     await tester.pumpAndSettle();
     final fields = find.byType(TextFormField);
     await tester.enterText(fields.at(1), '2640.5');
@@ -61,7 +61,7 @@ void main() {
     await tester.tap(find.text('Crypto'));
     await tester.pumpAndSettle();
     expect(find.text('Lots'), findsNothing);
-    expect(find.widgetWithText(ActionChip, 'BTCUSDT'), findsOneWidget);
+    expect(find.widgetWithText(InkWell, 'BTCUSDT'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
