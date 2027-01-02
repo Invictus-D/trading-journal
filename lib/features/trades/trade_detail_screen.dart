@@ -57,8 +57,11 @@ class TradeDetailScreen extends ConsumerWidget {
     final messenger = ScaffoldMessenger.of(context);
     await actions.delete(trade.id);
     if (!context.mounted) return;
+    messenger.clearSnackBars();
     messenger.showSnackBar(
       SnackBar(
+        duration: const Duration(seconds: 4),
+        persist: false,
         content: Text('${trade.symbol} deleted'),
         action: SnackBarAction(
           label: 'Undo',

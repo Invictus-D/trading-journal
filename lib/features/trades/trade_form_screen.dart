@@ -46,6 +46,8 @@ class _TradeFormScreenState extends ConsumerState<TradeFormScreen> {
 
   final _rateCtrl = TextEditingController();
   final _signal = ValueNotifier<int>(0);
+  final _symbolFocusNode = FocusNode();
+  bool _showSymbolDropdown = false;
   late final TextEditingController _symbolCtrl;
   late final TextEditingController _setupCtrl;
   late final TextEditingController _entryPriceCtrl;
@@ -151,6 +153,7 @@ class _TradeFormScreenState extends ConsumerState<TradeFormScreen> {
 
     _rateCtrl.text = _numText(t?.quoteRate ?? p?.quoteRate ?? 1);
     _symbolCtrl = TextEditingController(text: t?.symbol ?? '');
+    _symbolFocusNode.addListener(_onSymbolFocusChange);
     _setupCtrl = TextEditingController(text: t?.setup ?? '');
     _entryPriceCtrl = TextEditingController(
       text: _numText(t?.entryPrice ?? p?.entryPrice),
@@ -334,8 +337,71 @@ class _TradeFormScreenState extends ConsumerState<TradeFormScreen> {
     ]) {
       c.dispose();
     }
+    _symbolFocusNode.removeListener(_onSymbolFocusChange);
+    _symbolFocusNode.dispose();
     _signal.dispose();
     super.dispose();
+  }
+
+  void _onSymbolFocusChange() {
+    if (!mounted) return;
+    if (!_symbolFocusNode.hasFocus && _showSymbolDropdown) {
+      setState(() => _showSymbolDropdown = false);
+    }
+  }
+
+  void _applySymbol(String symbol, List<AccountItem> accounts) {
+    final normalized = symbol.trim().toUpperCase();
+    if (_symbolCtrl.text != normalized && _lots && widget.prefill == null) {
+      _lotSizeCtrl.clear();
+    }
+    _symbolCtrl.value = TextEditingValue(
+      text: normalized,
+      selection: TextSelection.collapsed(offset: normalized.length),
+    );
+    if (widget.prefill == null) {
+      _resetRate(normalized, accounts);
+    }
+    if (_showSymbolDropdown) {
+      setState(() => _showSymbolDropdown = false);
+    }
+    _symbolFocusNode.unfocus();
+  }
+
+  ({List<String> recentChips, List<String> catalog}) _symbolsForMarket(
+    List<TradeRecord> trades,
+  ) {
+    final recentChips = <String>[];
+    final catalog = <String>[];
+    final recentSeen = <String>{};
+    final catalogSeen = <String>{};
+    for (final trade in trades) {
+      if (trade.market != _market) continue;
+      final sym = trade.symbol.trim().toUpperCase();
+      if (sym.isEmpty) continue;
+      if (recentChips.length < 6 && recentSeen.add(sym)) {
+        recentChips.add(sym);
+      }
+      if (catalogSeen.add(sym)) catalog.add(sym);
+    }
+    for (final shortcut in _market.shortcuts) {
+      if (recentChips.length < 6 && recentSeen.add(shortcut)) {
+        recentChips.add(shortcut);
+      }
+    }
+    for (final sym in _market.popularSymbols) {
+      if (catalogSeen.add(sym)) catalog.add(sym);
+    }
+    // Ensure shortcuts/recent chips always appear first in the catalog too.
+    final ordered = <String>[];
+    final orderedSeen = <String>{};
+    for (final sym in recentChips) {
+      if (orderedSeen.add(sym)) ordered.add(sym);
+    }
+    for (final sym in catalog) {
+      if (orderedSeen.add(sym)) ordered.add(sym);
+    }
+    return (recentChips: recentChips, catalog: ordered);
   }
 
   String _numText(double? v) {
@@ -376,6 +442,7 @@ class _TradeFormScreenState extends ConsumerState<TradeFormScreen> {
       _legs.clear();
       _market = next;
       _symbolCtrl.clear();
+      _showSymbolDropdown = false;
       if (_lots) {
         _qtyCtrl.text = _numText(_units);
       }
@@ -1222,51 +1289,340 @@ class _TradeFormScreenState extends ConsumerState<TradeFormScreen> {
               const SizedBox(height: 12),
               LabeledField(
                 label: 'Symbol',
-                child: TextFormField(
-                  controller: _symbolCtrl,
-                  textCapitalization: TextCapitalization.characters,
-                  autocorrect: false,
-                  onChanged: (v) {
-                    if (widget.prefill == null) _resetRate(v, accounts);
-                    if (_lots && !_isEditing && widget.prefill == null) {
-                      _lotSizeCtrl.clear();
-                    }
+                child: Builder(
+                  builder: (context) {
+                    final recentTrades =
+                        ref.watch(allTradesStreamProvider).value ??
+                        const <TradeRecord>[];
+                    final symbolData = _symbolsForMarket(recentTrades);
+                    final recentChips = symbolData.recentChips;
+                    final catalog = symbolData.catalog;
+                    final reduceMotion = MediaQuery.disableAnimationsOf(
+                      context,
+                    );
+
+                    return ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: _symbolCtrl,
+                      builder: (context, value, _) {
+                        final query = value.text.trim().toUpperCase();
+                        final matches = query.isEmpty
+                            ? const <String>[]
+                            : catalog
+                                  .where((s) => s.contains(query))
+                                  .take(5)
+                                  .toList();
+                        final hasExact = matches.contains(query);
+                        final showDropdown =
+                            !_isEditing &&
+                            _showSymbolDropdown &&
+                            query.isNotEmpty;
+
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            TextFormField(
+                              controller: _symbolCtrl,
+                              focusNode: _symbolFocusNode,
+                              textCapitalization: TextCapitalization.characters,
+                              autocorrect: false,
+                              onTap: () {
+                                if (!_isEditing &&
+                                    _symbolCtrl.text.trim().isNotEmpty) {
+                                  setState(() => _showSymbolDropdown = true);
+                                }
+                              },
+                              onChanged: (v) {
+                                if (widget.prefill == null) {
+                                  _resetRate(v, accounts);
+                                }
+                                if (_lots &&
+                                    !_isEditing &&
+                                    widget.prefill == null) {
+                                  _lotSizeCtrl.clear();
+                                }
+                                final shouldShow =
+                                    !_isEditing && v.trim().isNotEmpty;
+                                if (shouldShow != _showSymbolDropdown) {
+                                  setState(
+                                    () => _showSymbolDropdown = shouldShow,
+                                  );
+                                }
+                              },
+                              onFieldSubmitted: (_) {
+                                if (_showSymbolDropdown) {
+                                  setState(() => _showSymbolDropdown = false);
+                                }
+                              },
+                              textInputAction: TextInputAction.next,
+                              decoration: InputDecoration(
+                                hintText:
+                                    'Search or enter symbol (e.g. ${_market.shortcuts.firstOrNull ?? 'XAUUSD'})',
+                                prefixIcon: const Icon(Icons.search_rounded),
+                                suffixIcon: value.text.isEmpty
+                                    ? null
+                                    : IconButton(
+                                        tooltip: 'Clear symbol',
+                                        icon: const Icon(
+                                          Icons.close_rounded,
+                                          size: 18,
+                                        ),
+                                        onPressed: () {
+                                          _symbolCtrl.clear();
+                                          if (_lots &&
+                                              !_isEditing &&
+                                              widget.prefill == null) {
+                                            _lotSizeCtrl.clear();
+                                          }
+                                          if (widget.prefill == null) {
+                                            _resetRate('', accounts);
+                                          }
+                                          if (_showSymbolDropdown) {
+                                            setState(
+                                              () => _showSymbolDropdown = false,
+                                            );
+                                          }
+                                          _symbolFocusNode.requestFocus();
+                                        },
+                                      ),
+                              ),
+                              validator: (s) => s == null || s.trim().isEmpty
+                                  ? 'Choose or type a symbol'
+                                  : null,
+                            ),
+                            if (showDropdown) ...[
+                              const SizedBox(height: 6),
+                              TextFieldTapRegion(
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: c.surface,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(color: c.border),
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          12,
+                                          9,
+                                          12,
+                                          5,
+                                        ),
+                                        child: Text(
+                                          'MATCHING SYMBOLS',
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w700,
+                                            letterSpacing: 0.7,
+                                            color: c.textMuted,
+                                          ),
+                                        ),
+                                      ),
+                                      for (final sym in matches)
+                                        Semantics(
+                                          button: true,
+                                          child: Material(
+                                            color: Colors.transparent,
+                                            child: InkWell(
+                                              onTap: () =>
+                                                  _applySymbol(sym, accounts),
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 12,
+                                                      vertical: 13,
+                                                    ),
+                                                child: Row(
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment
+                                                          .spaceBetween,
+                                                  children: [
+                                                    Text(
+                                                      sym,
+                                                      style: TextStyle(
+                                                        fontSize: 13.5,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: c.textPrimary,
+                                                      ),
+                                                    ),
+                                                    Container(
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 8,
+                                                            vertical: 2,
+                                                          ),
+                                                      decoration: BoxDecoration(
+                                                        color:
+                                                            c.surfaceElevated,
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              999,
+                                                            ),
+                                                      ),
+                                                      child: Text(
+                                                        _market.label,
+                                                        style: TextStyle(
+                                                          fontSize: 11,
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                          color: c.textMuted,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      if (!hasExact)
+                                        Semantics(
+                                          button: true,
+                                          child: Material(
+                                            color: c.accentSoft,
+                                            child: InkWell(
+                                              onTap: () =>
+                                                  _applySymbol(query, accounts),
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 12,
+                                                      vertical: 14,
+                                                    ),
+                                                child: Row(
+                                                  children: [
+                                                    Icon(
+                                                      Icons.add_rounded,
+                                                      size: 17,
+                                                      color: c.accent,
+                                                    ),
+                                                    const SizedBox(width: 6),
+                                                    Expanded(
+                                                      child: Text(
+                                                        'Use "$query" as custom symbol',
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: TextStyle(
+                                                          fontSize: 13,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          color: c.accent,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                            if (!_isEditing && recentChips.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              Text(
+                                'Recent & Popular',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: c.textMuted,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              TextFieldTapRegion(
+                                child: SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  child: Row(
+                                    children: [
+                                      for (
+                                        var i = 0;
+                                        i < recentChips.length;
+                                        i++
+                                      ) ...[
+                                        if (i > 0) const SizedBox(width: 6),
+                                        Builder(
+                                          builder: (_) {
+                                            final symbol = recentChips[i];
+                                            final selected = query == symbol;
+                                            return Semantics(
+                                              button: true,
+                                              selected: selected,
+                                              child: Material(
+                                                color: Colors.transparent,
+                                                child: InkWell(
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                        999,
+                                                      ),
+                                                  onTap: () => _applySymbol(
+                                                    symbol,
+                                                    accounts,
+                                                  ),
+                                                  child: AnimatedContainer(
+                                                    duration: reduceMotion
+                                                        ? Duration.zero
+                                                        : const Duration(
+                                                            milliseconds: 120,
+                                                          ),
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 14,
+                                                          vertical: 9,
+                                                        ),
+                                                    decoration: BoxDecoration(
+                                                      color: selected
+                                                          ? c.accentSoft
+                                                          : c.surfaceElevated,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            999,
+                                                          ),
+                                                      border: Border.all(
+                                                        color: selected
+                                                            ? c.accent
+                                                            : c.border,
+                                                        width: selected
+                                                            ? 1.2
+                                                            : 1,
+                                                      ),
+                                                    ),
+                                                    child: Text(
+                                                      symbol,
+                                                      style: TextStyle(
+                                                        fontSize: 12,
+                                                        fontWeight: selected
+                                                            ? FontWeight.w700
+                                                            : FontWeight.w600,
+                                                        color: selected
+                                                            ? c.accent
+                                                            : c.textSecondary,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        );
+                      },
+                    );
                   },
-                  textInputAction: TextInputAction.next,
-                  decoration: InputDecoration(
-                    hintText: _market.shortcuts.firstOrNull ?? 'Enter symbol',
-                    prefixIcon: const Icon(Icons.search_rounded),
-                  ),
-                  validator: (s) => s == null || s.trim().isEmpty
-                      ? 'Choose or type a symbol'
-                      : null,
                 ),
               ),
-              if (!_isEditing) ...[
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (final symbol in _market.shortcuts)
-                      ActionChip(
-                        label: Text(symbol),
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () {
-                          if (_symbolCtrl.text != symbol &&
-                              _lots &&
-                              widget.prefill == null) {
-                            _lotSizeCtrl.clear();
-                          }
-                          _symbolCtrl.text = symbol;
-                          if (widget.prefill == null) {
-                            _resetRate(symbol, accounts);
-                          }
-                        },
-                      ),
-                  ],
-                ),
-              ],
               const SizedBox(height: 10),
               CompactCapsuleSwitcher<TradeDirection>(
                 height: 40,

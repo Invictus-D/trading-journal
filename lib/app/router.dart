@@ -19,6 +19,7 @@ import '../features/risk/domain/risk_models.dart';
 import '../features/risk/position_calculator_screen.dart';
 import '../features/settings/about_screen.dart';
 import '../features/settings/appearance_screen.dart';
+import '../features/settings/update_checker.dart';
 import '../features/splash/splash_screen.dart';
 import '../features/tags/tags_screen.dart';
 import '../features/trades/application/trades_controller.dart';
@@ -188,13 +189,33 @@ class _EditTradeLoader extends ConsumerWidget {
   }
 }
 
-class _AppShell extends StatelessWidget {
+class _AppShell extends StatefulWidget {
   const _AppShell({required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
 
   @override
+  State<_AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<_AppShell> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkUpdates();
+    });
+  }
+
+  Future<void> _checkUpdates() async {
+    final update = await UpdateCheckerService.checkIfDue();
+    if (!mounted || update == null) return;
+    await showAppUpdateDialog(context, update);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final navigationShell = widget.navigationShell;
     return PopScope(
       canPop: navigationShell.currentIndex == 0,
       onPopInvokedWithResult: (didPop, _) {

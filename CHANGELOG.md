@@ -2,6 +2,32 @@
 
 All notable changes to **PipSlate** are documented here.
 
+## Unreleased (Next Release)
+
+### New Features
+- **Smart Symbol Picker & Offline Autocomplete** (`Log Trade`):
+  - Instant filtered symbol suggestions per market (**Forex**, **CFD**, **Crypto**) combining recent traded pairs and a curated offline catalog (`popularSymbols`).
+  - **`+ Use "<SYMBOL>" as custom symbol`** fallback row so any custom pair can be entered and immediately reused in **Recent & Popular** chips.
+  - Clear **`×`** button, active pill highlight (`c.accentSoft` + `c.accent` border/text), `TextFieldTapRegion` tap safety, and `reduceMotion` support.
+- **GitHub Releases Update Checker**:
+  - Automatic silent check once every 12 hours on app startup (skips drafts, prereleases, and versions marked **Later**).
+  - Manual **Check for Updates** button in **About & Licenses** showing live progress and latest-version feedback.
+  - **Update Available** dialog with version badge, release notes preview, **Later**, and **Download** button (opens APK directly in browser via `url_launcher`, with clipboard fallback).
+- **Automatic Release Versioning**:
+  - `release.yml` now injects `--build-name`, `--build-number`, and `PIPSLATE_APP_VERSION` / `PIPSLATE_APP_BUILD` dart-defines directly from the Git tag so APK metadata and in-app update checker stay in sync automatically.
+
+### Improvements & Bug Fixes
+- **Setup Wizard Step 2 Redesign** (`Set your risk limits.`):
+  - Replaced the hidden capital modal with an inline **`INITIAL BALANCE`** underline input (`$` / `₹`) and 1-tap **`USD ⇄` / `INR ⇄`** currency toggle.
+  - Added inline validation for invalid balance amounts, hoisted numeric `RegExp`, keyboard dismiss (`TextInputAction.done` + `onTapOutside`), and accessibility labels.
+- **Fixed `Undo` SnackBar Visibility & Auto-hide**:
+  - Added explicit `actionTextColor` (`c.accent` in dark mode, `c.textPrimary` in light mode — WCAG AA compliant across all 5 accent presets), elevation, and hairline border to `snackBarTheme`.
+  - Delete `Undo` SnackBars on `Journal` and `Trade Detail` now clear previous bars and explicitly auto-hide after **4 seconds** (`persist: false`).
+- **About Screen Version Sync**:
+  - Updated displayed version from stale `0.1.0+1` to `kAppVersionFull` (`1.0.0+1`).
+
+---
+
 ## v1.0.0 — 2027-01-02
 
 Initial public GitHub release of **PipSlate**, an offline-first Flutter trading journal, risk-management, and performance analytics app for **Forex, CFD, and Crypto** traders.

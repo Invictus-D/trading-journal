@@ -61,9 +61,11 @@ class _SetupWizardScreenState extends ConsumerState<SetupWizardScreen> {
   ];
 
   // Step 0 = Welcome entry screen; Steps 1..4 = Guided setup flow.
+  static final _capitalCharsRegex = RegExp(r'[0-9.,]');
   int _step = 0;
   static const _totalSteps = 4;
   bool _saving = false;
+  String? _capitalError;
 
   final _nameCtrl = TextEditingController();
   final _accountCtrl = TextEditingController(text: 'Main Trading Account');
@@ -212,29 +214,9 @@ class _SetupWizardScreenState extends ConsumerState<SetupWizardScreen> {
     });
   }
 
-  Future<void> _openCapitalSheet(AppColors c) async {
-    final result = await showModalBottomSheet<
-      ({String currency, String accountName, double capital})
-    >(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: c.surface,
-      showDragHandle: true,
-      builder: (_) => _CapitalSheet(
-        colors: c,
-        initialCurrency: _currency,
-        initialAccountName: _accountCtrl.text,
-        initialCapitalText: _capitalCtrl.text,
-      ),
-    );
-    if (result == null || !mounted) return;
+  void _toggleCurrency() {
     setState(() {
-      _currency = result.currency;
-      _accountCtrl.text = result.accountName;
-      _capital = result.capital;
-      _capitalCtrl.text = result.capital == result.capital.roundToDouble()
-          ? result.capital.round().toString()
-          : result.capital.toString();
+      _currency = _currency == 'USD' ? 'INR' : 'USD';
     });
   }
 
@@ -1065,48 +1047,137 @@ class _SetupWizardScreenState extends ConsumerState<SetupWizardScreen> {
   Widget _buildStep2(AppColors c) {
     final tradeRisk = (_capital * _tradeRiskPct) / 100.0;
     final dailyLoss = (_capital * _dailyLossPct) / 100.0;
+    final currencySymbol = _currency == 'INR' ? '₹' : '\$';
     String fmtPct(double v) => '${v.toStringAsFixed(1)}%';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            _eyebrow(c, 'STEP 02'),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Semantics(
+        _eyebrow(c, 'STEP 02'),
+        const SizedBox(height: 12),
+        Text(
+          'Set your risk limits.',
+          style: TextStyle(
+            fontSize: 30,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.7,
+            color: c.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 24),
+
+        // Inline Initial Balance + 1-tap Currency Toggle
+        _sectionLabel(c, 'INITIAL BALANCE'),
+        const SizedBox(height: 6),
+        Container(
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: c.textPrimary, width: 1.4),
+            ),
+          ),
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Text(
+                currencySymbol,
+                style: tabularStyle(
+                  TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: c.textMuted,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Semantics(
+                  label: 'Initial balance in $_currency',
+                  child: TextField(
+                    controller: _capitalCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    textInputAction: TextInputAction.done,
+                    onTapOutside: (_) => FocusScope.of(context).unfocus(),
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(_capitalCharsRegex),
+                    ],
+                    onChanged: (v) {
+                      final clean = v.replaceAll(',', '').trim();
+                      if (clean.isEmpty) {
+                        setState(() {
+                          _capital = 0;
+                          _capitalError = null;
+                        });
+                        return;
+                      }
+                      final parsed = double.tryParse(clean);
+                      setState(() {
+                        if (parsed != null && parsed.isFinite && parsed >= 0) {
+                          _capital = parsed;
+                          _capitalError = null;
+                        } else {
+                          _capitalError = 'Enter a valid amount';
+                        }
+                      });
+                    },
+                    style: tabularStyle(
+                      TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                    decoration: InputDecoration(
+                      hintText: '10000',
+                      hintStyle: tabularStyle(
+                        TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w600,
+                          color: c.textMuted.withValues(alpha: 0.5),
+                        ),
+                      ),
+                      filled: false,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 6),
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Semantics(
                 button: true,
-                label: 'Edit starting capital and currency',
+                label:
+                    'Switch currency to ${_currency == 'USD' ? 'INR' : 'USD'}',
                 child: Material(
                   color: c.surfaceElevated,
                   shape: StadiumBorder(side: BorderSide(color: c.border)),
                   child: InkWell(
                     customBorder: const StadiumBorder(),
-                    onTap: () => _openCapitalSheet(c),
+                    onTap: _toggleCurrency,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
+                        horizontal: 14,
+                        vertical: 10,
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Flexible(
-                            child: Text(
-                              '${_formatMoney(_capital)} $_currency',
-                              overflow: TextOverflow.ellipsis,
-                              style: tabularStyle(
-                                TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: c.textPrimary,
-                                ),
+                          Text(
+                            _currency,
+                            style: tabularStyle(
+                              TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: c.textPrimary,
                               ),
                             ),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 5),
                           Icon(
                             Icons.swap_horiz_rounded,
                             size: 14,
@@ -1118,20 +1189,21 @@ class _SetupWizardScreenState extends ConsumerState<SetupWizardScreen> {
                   ),
                 ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Text(
-          'Set your risk limits.',
-          style: TextStyle(
-            fontSize: 30,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.7,
-            color: c.textPrimary,
+            ],
           ),
         ),
-        const SizedBox(height: 28),
+        if (_capitalError != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            _capitalError!,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: c.loss,
+            ),
+          ),
+        ],
+        const SizedBox(height: 26),
 
         // Per trade
         Row(
@@ -1744,190 +1816,3 @@ class _SetupWizardScreenState extends ConsumerState<SetupWizardScreen> {
   }
 }
 
-class _CapitalSheet extends StatefulWidget {
-  const _CapitalSheet({
-    required this.colors,
-    required this.initialCurrency,
-    required this.initialAccountName,
-    required this.initialCapitalText,
-  });
-
-  final AppColors colors;
-  final String initialCurrency;
-  final String initialAccountName;
-  final String initialCapitalText;
-
-  @override
-  State<_CapitalSheet> createState() => _CapitalSheetState();
-}
-
-class _CapitalSheetState extends State<_CapitalSheet> {
-  late String _currency = widget.initialCurrency;
-  late final TextEditingController _accountCtrl = TextEditingController(
-    text: widget.initialAccountName,
-  );
-  late final TextEditingController _capitalCtrl = TextEditingController(
-    text: widget.initialCapitalText,
-  );
-  String? _error;
-
-  @override
-  void dispose() {
-    _accountCtrl.dispose();
-    _capitalCtrl.dispose();
-    super.dispose();
-  }
-
-  void _apply() {
-    final clean = _capitalCtrl.text.replaceAll(',', '').trim();
-    final parsed = double.tryParse(clean);
-    if (parsed == null || !parsed.isFinite || parsed < 0) {
-      setState(() => _error = 'Enter a valid starting balance');
-      return;
-    }
-    final name = _accountCtrl.text.trim();
-    Navigator.of(context).pop((
-      currency: _currency,
-      accountName: name.isEmpty ? 'Main Trading Account' : name,
-      capital: parsed,
-    ));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = widget.colors;
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        4,
-        20,
-        MediaQuery.viewInsetsOf(context).bottom + 24,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Capital & Account',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w800,
-              color: c.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'ACCOUNT NAME',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.6,
-              color: c.textMuted,
-            ),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _accountCtrl,
-            decoration: const InputDecoration(hintText: 'Main Trading Account'),
-          ),
-          const SizedBox(height: 14),
-          Text(
-            'CURRENCY',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.6,
-              color: c.textMuted,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              for (final cur in const ['USD', 'INR']) ...[
-                Expanded(
-                  child: Semantics(
-                    button: true,
-                    selected: _currency == cur,
-                    inMutuallyExclusiveGroup: true,
-                    child: Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () => setState(() => _currency = cur),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: _currency == cur
-                                ? c.accentSoft
-                                : c.surfaceElevated,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: _currency == cur ? c.accent : c.border,
-                              width: _currency == cur ? 1.3 : 1,
-                            ),
-                          ),
-                          child: Text(
-                            cur == 'USD' ? '\$ USD' : '₹ INR',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                              color: _currency == cur
-                                  ? c.accent
-                                  : c.textPrimary,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                if (cur == 'USD') const SizedBox(width: 10),
-              ],
-            ],
-          ),
-          const SizedBox(height: 14),
-          Text(
-            'STARTING CAPITAL',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.6,
-              color: c.textMuted,
-            ),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _capitalCtrl,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            inputFormatters: [
-              FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
-            ],
-            onChanged: (_) {
-              if (_error != null) setState(() => _error = null);
-            },
-            decoration: InputDecoration(
-              prefixText: _currency == 'INR' ? '₹ ' : '\$ ',
-              errorText: _error,
-            ),
-          ),
-          const SizedBox(height: 18),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: _apply,
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(48),
-                shape: const StadiumBorder(),
-              ),
-              child: const Text(
-                'Apply',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}

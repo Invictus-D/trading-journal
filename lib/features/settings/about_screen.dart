@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/glass_pill_button.dart';
+import 'update_checker.dart';
 
 /// Play Store-ready About, Developer Info, Privacy Policy, Terms & Disclaimer,
 /// Data Safety summary, Tech Stack & Open Source Licenses page.
@@ -11,7 +12,7 @@ class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
   static const _appName = 'PipSlate';
-  static const _version = '0.1.0+1';
+  static const _version = kAppVersionFull;
   static const _packageName = 'com.app.PipSlate';
   static const _developerName = 'Deepak';
   static const _githubUser = '@Invictus-D';
@@ -186,6 +187,8 @@ class AboutScreen extends StatelessWidget {
                   value: 'Invictus-D/PipSlate',
                   onTap: () => _copy(context, _repoUrl, 'Repository link'),
                 ),
+                Divider(height: 1, indent: 56, color: c.border),
+                const _UpdateCheckRow(),
               ],
             ),
           ),
@@ -369,6 +372,63 @@ class AboutScreen extends StatelessWidget {
           color: c.textMuted,
         ),
       ),
+    );
+  }
+}
+
+class _UpdateCheckRow extends StatefulWidget {
+  const _UpdateCheckRow();
+
+  @override
+  State<_UpdateCheckRow> createState() => _UpdateCheckRowState();
+}
+
+class _UpdateCheckRowState extends State<_UpdateCheckRow> {
+  bool _checking = false;
+
+  Future<void> _onTap() async {
+    if (_checking) return;
+    setState(() => _checking = true);
+    final result = await UpdateCheckerService.checkNow();
+    if (!mounted) return;
+    setState(() => _checking = false);
+    if (result.update != null) {
+      await showAppUpdateDialog(
+        context,
+        result.update!,
+        rememberDismiss: false,
+      );
+      return;
+    }
+    final message = result.failed
+        ? 'Could not check for updates. Check your internet connection.'
+        : 'You are on the latest version (v$kAppVersion).';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return ListTile(
+      leading: Icon(Icons.system_update_rounded, color: c.accent, size: 22),
+      title: const Text(
+        'Check for Updates',
+        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+      ),
+      subtitle: Text(
+        'Checks GitHub Releases (v$kAppVersion installed)',
+        style: TextStyle(fontSize: 12, color: c.textMuted),
+      ),
+      trailing: _checking
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Icon(Icons.chevron_right_rounded, color: c.textMuted),
+      onTap: _checking ? null : _onTap,
     );
   }
 }

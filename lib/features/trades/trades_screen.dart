@@ -90,8 +90,11 @@ class _TradesScreenState extends ConsumerState<TradesScreen> {
     if (!mounted) return;
     final count = targets.length;
     _exitSelection();
+    messenger.clearSnackBars();
     messenger.showSnackBar(
       SnackBar(
+        duration: const Duration(seconds: 4),
+        persist: false,
         content: Text('Deleted $count trade${count == 1 ? '' : 's'}'),
         action: SnackBarAction(
           label: 'Undo',
@@ -204,8 +207,11 @@ class _TradesScreenState extends ConsumerState<TradesScreen> {
       return;
     }
     if (!mounted) return;
+    messenger.clearSnackBars();
     messenger.showSnackBar(
       SnackBar(
+        duration: const Duration(seconds: 4),
+        persist: false,
         content: Text('${trade.symbol} deleted'),
         action: SnackBarAction(
           label: 'Undo',

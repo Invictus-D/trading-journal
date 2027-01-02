@@ -81,6 +81,10 @@ jobs:
             TAG="v${VER}"
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          VER="${TAG#v}"
+          VER="${VER#V}"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "build_number=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
           if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
             echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/upload.jks"
@@ -98,10 +102,13 @@ jobs:
           PIPSLATE_KEY_ALIAS: ${{ secrets.PIPSLATE_KEY_ALIAS }}
           PIPSLATE_KEY_PASSWORD: ${{ secrets.PIPSLATE_KEY_PASSWORD }}
         run: |
+          VER="${{ steps.meta.outputs.version }}"
+          BUILD_NUM="${{ steps.meta.outputs.build_number }}"
+          FLAGS="--build-name=${VER} --build-number=${BUILD_NUM} --dart-define=PIPSLATE_APP_VERSION=${VER} --dart-define=PIPSLATE_APP_BUILD=${BUILD_NUM}"
           if [ "${{ steps.meta.outputs.signed }}" = "true" ]; then
-            flutter build apk --release --target-platform android-arm,android-arm64 --split-per-abi
+            flutter build apk --release --target-platform android-arm,android-arm64 --split-per-abi $FLAGS
           else
-            PIPSLATE_TEST_APK=1 flutter build apk --release --target-platform android-arm,android-arm64 --split-per-abi
+            PIPSLATE_TEST_APK=1 flutter build apk --release --target-platform android-arm,android-arm64 --split-per-abi $FLAGS
           fi
 
       - name: Build universal Android release APK
@@ -111,10 +118,13 @@ jobs:
           PIPSLATE_KEY_ALIAS: ${{ secrets.PIPSLATE_KEY_ALIAS }}
           PIPSLATE_KEY_PASSWORD: ${{ secrets.PIPSLATE_KEY_PASSWORD }}
         run: |
+          VER="${{ steps.meta.outputs.version }}"
+          BUILD_NUM="${{ steps.meta.outputs.build_number }}"
+          FLAGS="--build-name=${VER} --build-number=${BUILD_NUM} --dart-define=PIPSLATE_APP_VERSION=${VER} --dart-define=PIPSLATE_APP_BUILD=${BUILD_NUM}"
           if [ "${{ steps.meta.outputs.signed }}" = "true" ]; then
-            flutter build apk --release --target-platform android-arm,android-arm64,android-x64
+            flutter build apk --release --target-platform android-arm,android-arm64,android-x64 $FLAGS
           else
-            PIPSLATE_TEST_APK=1 flutter build apk --release --target-platform android-arm,android-arm64,android-x64
+            PIPSLATE_TEST_APK=1 flutter build apk --release --target-platform android-arm,android-arm64,android-x64 $FLAGS
           fi
 
       - name: Package APKs & SHA-256 checksums

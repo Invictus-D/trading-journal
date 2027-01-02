@@ -27,6 +27,47 @@ enum TradeMarket {
     _ => const [],
   };
 
+  /// Curated offline catalog used for instant autocomplete suggestions.
+  List<String> get popularSymbols => switch (this) {
+    TradeMarket.forex => const [
+      'EURUSD',
+      'GBPUSD',
+      'USDJPY',
+      'GBPJPY',
+      'AUDUSD',
+      'USDCAD',
+      'EURJPY',
+      'USDCHF',
+      'NZDUSD',
+      'EURGBP',
+    ],
+    TradeMarket.cfd => const [
+      'XAUUSD',
+      'US30',
+      'NAS100',
+      'XAGUSD',
+      'US500',
+      'USOIL',
+      'UKOIL',
+      'GER40',
+      'UK100',
+      'JP225',
+    ],
+    TradeMarket.crypto => const [
+      'BTCUSDT',
+      'ETHUSDT',
+      'SOLUSDT',
+      'XRPUSDT',
+      'BNBUSDT',
+      'DOGEUSDT',
+      'PEPEUSDT',
+      'ADAUSDT',
+      'AVAXUSDT',
+      'LINKUSDT',
+    ],
+    _ => const [],
+  };
+
   static TradeMarket fromKey(String key) {
     return TradeMarket.values.firstWhere(
       (m) => m.key == key,

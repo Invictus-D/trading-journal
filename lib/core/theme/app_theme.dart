@@ -226,9 +226,23 @@ class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
+        elevation: 6,
         backgroundColor: c.surfaceElevated,
-        contentTextStyle: TextStyle(color: c.textPrimary),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        contentTextStyle: TextStyle(
+          color: c.textPrimary,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w500,
+        ),
+        actionTextColor: brightness == Brightness.dark
+            ? c.accent
+            : c.textPrimary,
+        disabledActionTextColor: brightness == Brightness.dark
+            ? c.textMuted
+            : c.textSecondary,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: c.border),
+        ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
