@@ -403,7 +403,9 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
     final message = result.failed
         ? 'Could not check for updates. Check your internet connection.'
         : 'You are on the latest version (v$kAppVersion).';
-    ScaffoldMessenger.of(context).showSnackBar(
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    messenger.showSnackBar(
       SnackBar(content: Text(message)),
     );
   }

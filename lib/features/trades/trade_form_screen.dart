@@ -48,6 +48,7 @@ class _TradeFormScreenState extends ConsumerState<TradeFormScreen> {
   final _signal = ValueNotifier<int>(0);
   final _symbolFocusNode = FocusNode();
   bool _showSymbolDropdown = false;
+  final Map<TradeMarket, List<String>> _sessionPickedSymbols = {};
   late final TextEditingController _symbolCtrl;
   late final TextEditingController _setupCtrl;
   late final TextEditingController _entryPriceCtrl;
@@ -352,8 +353,17 @@ class _TradeFormScreenState extends ConsumerState<TradeFormScreen> {
 
   void _applySymbol(String symbol, List<AccountItem> accounts) {
     final normalized = symbol.trim().toUpperCase();
-    if (_symbolCtrl.text != normalized && _lots && widget.prefill == null) {
+    final currentNormalized = _symbolCtrl.text.trim().toUpperCase();
+    if (currentNormalized != normalized && _lots && widget.prefill == null) {
       _lotSizeCtrl.clear();
+    }
+    if (normalized.isNotEmpty) {
+      final list = _sessionPickedSymbols.putIfAbsent(_market, () => []);
+      list.remove(normalized);
+      list.insert(0, normalized);
+      if (list.length > 6) {
+        list.removeRange(6, list.length);
+      }
     }
     _symbolCtrl.value = TextEditingValue(
       text: normalized,
@@ -362,9 +372,7 @@ class _TradeFormScreenState extends ConsumerState<TradeFormScreen> {
     if (widget.prefill == null) {
       _resetRate(normalized, accounts);
     }
-    if (_showSymbolDropdown) {
-      setState(() => _showSymbolDropdown = false);
-    }
+    setState(() => _showSymbolDropdown = false);
     _symbolFocusNode.unfocus();
   }
 
@@ -375,6 +383,12 @@ class _TradeFormScreenState extends ConsumerState<TradeFormScreen> {
     final catalog = <String>[];
     final recentSeen = <String>{};
     final catalogSeen = <String>{};
+    for (final sym in _sessionPickedSymbols[_market] ?? const <String>[]) {
+      if (recentChips.length < 6 && recentSeen.add(sym)) {
+        recentChips.add(sym);
+      }
+      if (catalogSeen.add(sym)) catalog.add(sym);
+    }
     for (final trade in trades) {
       if (trade.market != _market) continue;
       final sym = trade.symbol.trim().toUpperCase();
@@ -392,7 +406,6 @@ class _TradeFormScreenState extends ConsumerState<TradeFormScreen> {
     for (final sym in _market.popularSymbols) {
       if (catalogSeen.add(sym)) catalog.add(sym);
     }
-    // Ensure shortcuts/recent chips always appear first in the catalog too.
     final ordered = <String>[];
     final orderedSeen = <String>{};
     for (final sym in recentChips) {
@@ -1307,11 +1320,14 @@ class _TradeFormScreenState extends ConsumerState<TradeFormScreen> {
                         final query = value.text.trim().toUpperCase();
                         final matches = query.isEmpty
                             ? const <String>[]
-                            : catalog
-                                  .where((s) => s.contains(query))
-                                  .take(5)
-                                  .toList();
-                        final hasExact = matches.contains(query);
+                            : [
+                                ...catalog.where((s) => s.startsWith(query)),
+                                ...catalog.where(
+                                  (s) =>
+                                      !s.startsWith(query) && s.contains(query),
+                                ),
+                              ].take(5).toList();
+                        final hasExact = catalog.contains(query);
                         final showDropdown =
                             !_isEditing &&
                             _showSymbolDropdown &&

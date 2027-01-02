@@ -24,6 +24,7 @@ const String _kLastCheckKey = 'pipslate_update_last_check_ms';
 const String _kDismissedTagKey = 'pipslate_update_dismissed_tag';
 const Duration _kAutoCheckCooldown = Duration(hours: 12);
 const Duration _kRequestTimeout = Duration(seconds: 8);
+const int _kMaxResponseBytes = 1024 * 1024; // 1 MiB safety cap
 
 class AppUpdateInfo {
   const AppUpdateInfo({
@@ -41,9 +42,29 @@ class AppUpdateInfo {
   final DateTime? publishedAt;
 }
 
-/// Returns `true` when [latestTag] (e.g. `v1.1.0`) is strictly newer than
-/// [currentVersion] (e.g. `1.0.0`).
+/// Validates that [raw] is a well-formed `https://` URL on GitHub.
+bool isValidGithubHttpsUrl(String raw) {
+  final uri = Uri.tryParse(raw.trim());
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      !uri.hasAuthority ||
+      uri.host.isEmpty) {
+    return false;
+  }
+  final host = uri.host.toLowerCase();
+  return host == 'github.com' ||
+      host.endsWith('.github.com') ||
+      host == 'githubusercontent.com' ||
+      host.endsWith('.githubusercontent.com');
+}
+
+/// Returns `true` when [latestTag] (e.g. `v1.1.0`) is a stable semver tag
+/// strictly newer than [currentVersion] (e.g. `1.0.0`). Prerelease tags
+/// containing `-` (e.g. `v1.1.0-beta.1`) are excluded.
 bool isNewerAppVersion(String latestTag, String currentVersion) {
+  final trimmed = latestTag.trim();
+  if (trimmed.isEmpty || trimmed.contains('-')) return false;
+
   List<int> parseParts(String raw) {
     final cleaned = raw
         .trim()
@@ -53,12 +74,10 @@ bool isNewerAppVersion(String latestTag, String currentVersion) {
         .split('-')
         .first;
     final segments = cleaned.split('.');
-    return [
-      for (final seg in segments) int.tryParse(seg) ?? 0,
-    ];
+    return [for (final seg in segments) int.tryParse(seg) ?? 0];
   }
 
-  final latest = parseParts(latestTag);
+  final latest = parseParts(trimmed);
   final current = parseParts(currentVersion);
   final len = latest.length > current.length ? latest.length : current.length;
   for (var i = 0; i < len; i++) {
@@ -67,6 +86,52 @@ bool isNewerAppVersion(String latestTag, String currentVersion) {
     if (l != c) return l > c;
   }
   return false;
+}
+
+/// Picks the safest downloadable APK URL from GitHub Release [assets].
+/// Prefers `universal` so 32-bit (`armeabi-v7a`) and `x86_64` devices do not
+/// receive an uninstallable `arm64-v8a` APK, falling back to [releaseUrl].
+String pickUpdateDownloadUrl(Object? assets, String releaseUrl) {
+  if (assets is! List) return releaseUrl;
+  String? universalUrl;
+  String? arm64Url;
+  String? anyApkUrl;
+  for (final item in assets) {
+    if (item is! Map) continue;
+    final name = item['name']?.toString().toLowerCase() ?? '';
+    final url = item['browser_download_url']?.toString().trim() ?? '';
+    if (url.isEmpty || !isValidGithubHttpsUrl(url) || !name.endsWith('.apk')) {
+      continue;
+    }
+    if (name.contains('universal')) {
+      universalUrl ??= url;
+    } else if (name.contains('arm64-v8a')) {
+      arm64Url ??= url;
+    }
+    anyApkUrl ??= url;
+  }
+  return universalUrl ?? arm64Url ?? anyApkUrl ?? releaseUrl;
+}
+
+/// Converts markdown release notes into a concise plain-text preview.
+String plainUpdateNotes(String raw, {int maxLines = 6}) {
+  final cleaned = <String>[];
+  for (final line in raw.split('\n')) {
+    var t = line.trim();
+    if (t.isEmpty || t == '---') continue;
+    if (t.startsWith('|')) continue; // skip markdown tables
+    if (t.startsWith('#')) {
+      t = t.replaceFirst(RegExp(r'^#+\s*'), '').trim();
+      if (t.toLowerCase() == 'changelog') continue;
+    }
+    t = t
+        .replaceAll('**', '')
+        .replaceAll('`', '')
+        .replaceFirst(RegExp(r'^[-*]\s+'), '• ');
+    if (t.isNotEmpty) cleaned.add(t);
+    if (cleaned.length >= maxLines) break;
+  }
+  return cleaned.join('\n');
 }
 
 class UpdateCheckResult {
@@ -96,11 +161,14 @@ class UpdateCheckerService {
       if (response.statusCode != HttpStatus.ok) {
         return const UpdateCheckResult(failed: true);
       }
-      final body = await response
-          .transform(utf8.decoder)
-          .join()
-          .timeout(_kRequestTimeout);
-      final decoded = jsonDecode(body);
+      final bytes = <int>[];
+      await for (final chunk in response.timeout(_kRequestTimeout)) {
+        if (bytes.length + chunk.length > _kMaxResponseBytes) {
+          return const UpdateCheckResult(failed: true);
+        }
+        bytes.addAll(chunk);
+      }
+      final decoded = jsonDecode(utf8.decode(bytes));
       if (decoded is! Map<String, dynamic>) {
         return const UpdateCheckResult(failed: true);
       }
@@ -109,8 +177,7 @@ class UpdateCheckerService {
       }
       final tagName = decoded['tag_name']?.toString().trim() ?? '';
       final releaseUrl = decoded['html_url']?.toString().trim() ?? '';
-      bool isHttps(String u) => Uri.tryParse(u)?.scheme == 'https';
-      if (tagName.isEmpty || releaseUrl.isEmpty || !isHttps(releaseUrl)) {
+      if (tagName.isEmpty || !isValidGithubHttpsUrl(releaseUrl)) {
         return const UpdateCheckResult(failed: true);
       }
       final prefs = await SharedPreferences.getInstance();
@@ -120,30 +187,7 @@ class UpdateCheckerService {
         return const UpdateCheckResult();
       }
 
-      String downloadUrl = releaseUrl;
-      final assets = decoded['assets'];
-      if (assets is List) {
-        String? universalUrl;
-        String? anyApkUrl;
-        for (final item in assets) {
-          if (item is! Map) continue;
-          final name = item['name']?.toString().toLowerCase() ?? '';
-          final url = item['browser_download_url']?.toString().trim() ?? '';
-          if (url.isEmpty || !isHttps(url) || !name.endsWith('.apk')) continue;
-          if (name.contains('arm64-v8a')) {
-            downloadUrl = url;
-            break;
-          }
-          if (name.contains('universal')) {
-            universalUrl ??= url;
-          }
-          anyApkUrl ??= url;
-        }
-        if (downloadUrl == releaseUrl) {
-          downloadUrl = universalUrl ?? anyApkUrl ?? releaseUrl;
-        }
-      }
-
+      final downloadUrl = pickUpdateDownloadUrl(decoded['assets'], releaseUrl);
       final notesRaw = decoded['body']?.toString().trim() ?? '';
       final publishedAt = DateTime.tryParse(
         decoded['published_at']?.toString() ?? '',
@@ -203,12 +247,7 @@ Future<void> showAppUpdateDialog(
 }) async {
   final c = context.colors;
   final messenger = ScaffoldMessenger.maybeOf(context);
-  final lines = info.notes
-      .split('\n')
-      .map((l) => l.trim())
-      .where((l) => l.isNotEmpty)
-      .take(6)
-      .join('\n');
+  final preview = plainUpdateNotes(info.notes);
 
   await showDialog<void>(
     context: context,
@@ -242,9 +281,9 @@ Future<void> showAppUpdateDialog(
             ),
             const SizedBox(height: 12),
             Text(
-              lines.isEmpty
+              preview.isEmpty
                   ? 'A newer version of PipSlate is available on GitHub Releases.'
-                  : lines,
+                  : preview,
               maxLines: 7,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -258,32 +297,40 @@ Future<void> showAppUpdateDialog(
       ),
       actions: [
         TextButton(
-          onPressed: () {
+          onPressed: () async {
             if (rememberDismiss) {
-              UpdateCheckerService.dismissVersion(info.tagName);
+              await UpdateCheckerService.dismissVersion(info.tagName);
             }
-            Navigator.of(dialogCtx).pop();
+            if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
           },
           child: const Text('Later'),
         ),
         FilledButton(
           onPressed: () async {
             Navigator.of(dialogCtx).pop();
-            final uri = Uri.tryParse(info.downloadUrl);
+            if (!isValidGithubHttpsUrl(info.downloadUrl)) {
+              messenger?.clearSnackBars();
+              messenger?.showSnackBar(
+                const SnackBar(
+                  content: Text('Invalid download URL.'),
+                ),
+              );
+              return;
+            }
             var opened = false;
-            if (uri != null && uri.scheme == 'https') {
-              try {
-                opened = await launchUrl(
-                  uri,
-                  mode: LaunchMode.externalApplication,
-                );
-              } catch (_) {
-                opened = false;
-              }
+            final uri = Uri.parse(info.downloadUrl);
+            try {
+              opened = await launchUrl(
+                uri,
+                mode: LaunchMode.externalApplication,
+              );
+            } catch (_) {
+              opened = false;
             }
             if (!opened) {
               try {
                 await Clipboard.setData(ClipboardData(text: info.downloadUrl));
+                messenger?.clearSnackBars();
                 messenger?.showSnackBar(
                   SnackBar(
                     content: Text(
@@ -292,6 +339,7 @@ Future<void> showAppUpdateDialog(
                   ),
                 );
               } catch (_) {
+                messenger?.clearSnackBars();
                 messenger?.showSnackBar(
                   const SnackBar(
                     content: Text('Could not open download link.'),

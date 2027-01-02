@@ -210,6 +210,7 @@ class _AppShellState extends State<_AppShell> {
   Future<void> _checkUpdates() async {
     final update = await UpdateCheckerService.checkIfDue();
     if (!mounted || update == null) return;
+    if (ModalRoute.of(context)?.isCurrent != true) return;
     await showAppUpdateDialog(context, update);
   }
 

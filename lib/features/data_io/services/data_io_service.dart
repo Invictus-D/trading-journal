@@ -15,6 +15,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/utils/trade_math.dart';
+import '../../settings/update_checker.dart';
 import '../../trades/domain/trade_models.dart';
 import '../domain/csv_codec.dart';
 import '../domain/export_backup_models.dart';
@@ -1512,7 +1513,7 @@ class DataIoService {
     return BackupEnvelope(
       schemaVersion: kBackupSchemaVersion,
       exportedAt: DateTime.now().toUtc().toIso8601String(),
-      appVersion: '0.1.0',
+      appVersion: kAppVersion,
       data: data,
     );
   }

@@ -772,7 +772,8 @@ class _SetupWizardScreenState extends ConsumerState<SetupWizardScreen> {
                         ),
                       ),
                     FilledButton(
-                      onPressed: _saving
+                      onPressed:
+                          _saving || (_step == 2 && _capitalError != null)
                           ? null
                           : () => _goToStep(_step + 1),
                       style: FilledButton.styleFrom(
@@ -1072,7 +1073,10 @@ class _SetupWizardScreenState extends ConsumerState<SetupWizardScreen> {
         Container(
           decoration: BoxDecoration(
             border: Border(
-              bottom: BorderSide(color: c.textPrimary, width: 1.4),
+              bottom: BorderSide(
+                color: _capitalError != null ? c.loss : c.textPrimary,
+                width: 1.4,
+              ),
             ),
           ),
           padding: const EdgeInsets.only(bottom: 8),
